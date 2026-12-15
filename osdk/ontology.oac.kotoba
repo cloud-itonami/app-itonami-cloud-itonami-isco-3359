@@ -1,0 +1,122 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-isco-3359
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.regulatoryfilingcoordination.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-isco-3359")
+  (:iri-base "https://itonami.cloud/ns/regulatory-filing-coordination#")
+
+  (class :regulatory-filing-coordination/FilingRecord
+    (:extends [:kotoba/Resource])
+    (:implements [:regulatory-filing-coordination/DomainGovernedArtifact])
+    (:primary-key :regulatory-filing-coordination/entityId)
+    (:required [:regulatory-filing-coordination/entityId :regulatory-filing-coordination/filingReference :regulatory-filing-coordination/submissionDate :regulatory-filing-coordination/status :regulatory-filing-coordination/inspectionCount :regulatory-filing-coordination/isUrgent])
+    (:invariant "A FilingRecord's status must follow the sequence: pending -> under-review -> dispositioned, with no forward transitions that bypass intermed")
+    (:meaning "Enforces that a FilingRecord transitions only through defined lifecycle states and cannot skip intermediate stages."))
+
+  (class :regulatory-filing-coordination/ReviewAppointment
+    (:extends [:kotoba/Resource])
+    (:implements [:regulatory-filing-coordination/DomainGovernedArtifact])
+    (:primary-key :regulatory-filing-coordination/entityId)
+    (:required [:regulatory-filing-coordination/entityId :regulatory-filing-coordination/scheduledTime :regulatory-filing-coordination/durationMinutes :regulatory-filing-coordination/assignedOfficer :regulatory-filing-coordination/isConfirmed :regulatory-filing-coordination/rescheduleCount])
+    (:invariant "Every state-changing action on a FilingRecord or EquipmentProcurement must be preceded by an active GovernorDirective whose isActive is true")
+    (:meaning "Ensures that no actor action on a FilingRecord or EquipmentProcurement proceeds without a valid, active GovernorDirective authorizing the op"))
+
+  (class :regulatory-filing-coordination/EquipmentProcurement
+    (:extends [:kotoba/Resource])
+    (:implements [:regulatory-filing-coordination/DomainGovernedArtifact])
+    (:primary-key :regulatory-filing-coordination/entityId)
+    (:required [:regulatory-filing-coordination/entityId :regulatory-filing-coordination/itemDescription :regulatory-filing-coordination/estimatedCost :regulatory-filing-coordination/procurementDate :regulatory-filing-coordination/isApproved :regulatory-filing-coordination/vendorName])
+    (:invariant "Once an AuditLedgerEntry is created, its payloadHash, actorIdentity, and occurredAt fields must remain immutable; no update action may alter")
+    (:meaning "Guarantees that AuditLedgerEntry records are append-only and cannot be modified or deleted after creation."))
+
+  (class :regulatory-filing-coordination/GovernorDirective
+    (:extends [:kotoba/Resource])
+    (:implements [:regulatory-filing-coordination/DomainGovernedArtifact])
+    (:primary-key :regulatory-filing-coordination/entityId)
+    (:required [:regulatory-filing-coordination/entityId :regulatory-filing-coordination/directiveText :regulatory-filing-coordination/issuedAt :regulatory-filing-coordination/severity :regulatory-filing-coordination/isActive :regulatory-filing-coordination/expiryDate])
+    (:invariant "An EquipmentProcurement with isApproved set to false must not have any downstream fulfillment or payment action associated with it.")
+    (:meaning "Prevents equipment procurement from proceeding to fulfillment without explicit governor approval."))
+
+  (class :regulatory-filing-coordination/AuditLedgerEntry
+    (:extends [:kotoba/Resource])
+    (:implements [:regulatory-filing-coordination/DomainGovernedArtifact])
+    (:primary-key :regulatory-filing-coordination/entityId)
+    (:required [:regulatory-filing-coordination/entityId :regulatory-filing-coordination/actionType :regulatory-filing-coordination/actorIdentity :regulatory-filing-coordination/occurredAt :regulatory-filing-coordination/payloadHash :regulatory-filing-coordination/isVerified])
+    (:invariant "A FilingRecord linked via officeManagesFiling must belong to exactly one RegulatoryOffice, and no action may associate it with a different o")
+    (:meaning "Ensures that filings are only managed by the regulatory office to which they are linked, preventing cross-office data leakage."))
+
+  (class :regulatory-filing-coordination/RegulatoryOffice
+    (:extends [:kotoba/Resource])
+    (:implements [:regulatory-filing-coordination/DomainGovernedArtifact])
+    (:primary-key :regulatory-filing-coordination/entityId)
+    (:required [:regulatory-filing-coordination/entityId :regulatory-filing-coordination/officeName :regulatory-filing-coordination/jurisdictionCode :regulatory-filing-coordination/establishedDate :regulatory-filing-coordination/activeFilingCount :regulatory-filing-coordination/isAutomated])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "A government regulatory office that the coordination practice serves, representing the organizational unit for which filings and inspections are managed."))
+
+  (relation :regulatory-filing-coordination/filingHasReviewAppointment
+    (:from :regulatory-filing-coordination/FilingRecord)
+    (:to :regulatory-filing-coordination/ReviewAppointment)
+    (:foreign-key :regulatory-filing-coordination/entityId))
+
+  (relation :regulatory-filing-coordination/filingRequiresProcurement
+    (:from :regulatory-filing-coordination/FilingRecord)
+    (:to :regulatory-filing-coordination/EquipmentProcurement)
+    (:foreign-key :regulatory-filing-coordination/entityId))
+
+  (relation :regulatory-filing-coordination/governorIssuedDirective
+    (:from :regulatory-filing-coordination/GovernorDirective)
+    (:to :regulatory-filing-coordination/FilingRecord)
+    (:foreign-key :regulatory-filing-coordination/entityId))
+
+  (relation :regulatory-filing-coordination/auditEntryForFiling
+    (:from :regulatory-filing-coordination/AuditLedgerEntry)
+    (:to :regulatory-filing-coordination/FilingRecord)
+    (:foreign-key :regulatory-filing-coordination/entityId))
+
+  (relation :regulatory-filing-coordination/officeManagesFiling
+    (:from :regulatory-filing-coordination/RegulatoryOffice)
+    (:to :regulatory-filing-coordination/FilingRecord)
+    (:foreign-key :regulatory-filing-coordination/entityId))
+
+  (action :regulatory-filing-coordination/submit-filing-record
+    (:target :regulatory-filing-coordination/FilingRecord)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Creates a new filing record and initiates the intake process for a regulatory submission, logging the action to the audit ledger."))
+
+  (action :regulatory-filing-coordination/schedule-review-appointment
+    (:target :regulatory-filing-coordination/ReviewAppointment)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Creates or updates a review appointment linked to a filing record, coordinating with the assigned regulatory officer's availability."))
+
+  (action :regulatory-filing-coordination/initiate-equipment-procurement
+    (:target :regulatory-filing-coordination/EquipmentProcurement)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Creates a new equipment procurement request for office or inspection supplies needed to support filing operations."))
+
+  (action :regulatory-filing-coordination/approve-governor-directive
+    (:target :regulatory-filing-coordination/GovernorDirective)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Marks a governor directive as active or updates its status, enforcing governance policy boundaries on the coordination actor."))
+
+  (action :regulatory-filing-coordination/record-audit-ledger-entry
+    (:target :regulatory-filing-coordination/AuditLedgerEntry)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Appends an immutable entry to the audit ledger, capturing the actor identity, action type, and payload hash for public accountability."))
+
+  (action :regulatory-filing-coordination/register-regulatory-office
+    (:target :regulatory-filing-coordination/RegulatoryOffice)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Registers a new government regulatory office in the coordination practice's scope, establishing the organizational boundary for filing management."))
+
+)
